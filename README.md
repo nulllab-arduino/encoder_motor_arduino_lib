@@ -1,8 +1,6 @@
-# Encoder Motor Arduino Lib
+# Nulllab Encoder Motor Arduino Lib
 
-|         |                             |
-| ------- | --------------------------- |
-| English | [简体中文](README.zh-CN.md) |
+English | [简体中文](README.zh-CN.md)
 
 ## Overview
 
@@ -53,16 +51,122 @@ Install the library through the Arduino Library Manager:
 
 ## Example
 
-The bundled example `examples/run_speed/run_speed.ino` drives four motors at 100 RPM and prints their feedback periodically. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → run_speed**, or browse the source directly: [examples/run\_speed/run\_speed.ino](examples/run_speed/run_speed.ino).
+This library provides five examples covering encoder phase detection, forward/backward rotation, direct PWM driving, speed control via analog input, and closed-loop speed control. Open them in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → <example name>**, or browse the source under `examples/`.
 
-Other examples: `detect_phase_relation` (identify the encoder phase relation), `forward_stop_backward` (100 RPM forward / stop / reverse), `run_pwm` (direct PWM duty), and `run_rpm_with_analog_input` (target RPM from an analog pin).
+### Example 1: detect_phase_relation
 
-### How it works
+`examples/detect_phase_relation/detect_phase_relation.ino` connects a single encoded motor at slot E0 to determine that motor's encoder phase relation. It drives the motor at a fixed PWM duty cycle and, based on the sign of the measured RPM, prints on the serial port whether to pass `kAPhaseLeads` or `kBPhaseLeads` when constructing an `EncoderMotor` object. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → detect_phase_relation**, or browse the source directly: [examples/detect\_phase\_relation/detect\_phase\_relation.ino](examples/detect_phase_relation/detect_phase_relation.ino).
 
-- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, then calls `Init()` on each `EncoderMotor`;
+#### How it works
+
+- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, calls `Init()` on the E0 motor, then calls `RunPwmDuty(1023)` to spin the motor at full duty;
+- `loop()` reads `SpeedRpm()` every 200 ms: a positive RPM means phase A leads B and the sketch prints `kAPhaseLeads`; a negative RPM means phase B leads A and it prints `kBPhaseLeads`; zero prints `The motor is not running currently.` Use the printed value for the `phase_relation` argument when constructing objects in your own sketch.
+
+> The example itself constructs the motor with `kAPhaseLeads`; the printed enum is only a recommendation and does not modify the running sketch.
+
+#### Expected serial output (115200 bps)
+
+```text
+setting up
+ESP_ARDUINO_VERSION: 3.3.10
+setup completed
+[1234] RPM: 128 . The phase of A leads B. Constructed with the nulllab::EncoderMotor::PhaseRelation::kAPhaseLeads enum.
+[1434] RPM: 126 . The phase of A leads B. Constructed with the nulllab::EncoderMotor::PhaseRelation::kAPhaseLeads enum.
+...
+```
+
+If the encoder phases are swapped, the output instead reads:
+
+```text
+[1234] RPM: -125 . The phase of B leads A. Constructed with the nulllab::EncoderMotor::PhaseRelation::kBPhaseLeads enum.
+...
+```
+
+> `[1234]` is `millis()` since boot; the RPM values are illustrative only.
+
+### Example 2: forward_stop_backward
+
+`examples/forward_stop_backward/forward_stop_backward.ino` drives four motors through a repeating cycle — forward at 100 RPM for 2 s, stop for 2 s, then reverse at 100 RPM for 2 s — while printing feedback every 100 ms. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → forward_stop_backward**, or browse the source directly: [examples/forward\_stop\_backward/forward\_stop\_backward.ino](examples/forward_stop_backward/forward_stop_backward.ino).
+
+#### How it works
+
+- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, then calls `Init()` on each of the four `EncoderMotor` objects;
+- `loop()` uses a three-state state machine that switches every 2000 ms: it calls `RunSpeed(100)` (forward), `Stop()` (stop), and `RunSpeed(-100)` (reverse) in turn, and prints target RPM, measured RPM, PWM duty, and pulse counts every 100 ms;
+- the printed "target speed rpm" is always `100` because `printf()` uses the constant `rpm`; a negative measured RPM in the output indicates reverse rotation.
+
+#### Expected serial output (115200 bps)
+
+```text
+setting up
+ESP_ARDUINO_VERSION: 3.3.10
+setup completed
+target speed rpm:  100, current speed rpm:[   0,   0,   0,   0], pwm duties:[  512,  512,  512,  512], pulse counts:[0, 0, 0, 0]
+target speed rpm:  100, current speed rpm:[  37,  41,  35,  39], pwm duties:[  620,  604,  635,  611], pulse counts:[12, 14, 11, 13]
+...
+target speed rpm:  100, current speed rpm:[   0,   0,   0,   0], pwm duties:[    0,    0,    0,    0], pulse counts:[38, 41, 35, 39]
+...
+target speed rpm:  100, current speed rpm:[ -37, -41, -35, -39], pwm duties:[ -620, -604, -635, -611], pulse counts:[27, 29, 24, 26]
+...
+```
+
+> The numbers above are illustrative only; actual RPM, duty, and counts depend on your motor, supply, and load.
+
+### Example 3: run_pwm
+
+`examples/run_pwm/run_pwm.ino` drives four motors directly with a fixed PWM duty cycle of 1023 (full duty forward), bypassing the RPM closed-loop PID. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → run_pwm**, or browse the source directly: [examples/run\_pwm/run\_pwm.ino](examples/run_pwm/run_pwm.ino).
+
+#### How it works
+
+- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, then calls `Init()` on each of the four `EncoderMotor` objects;
+- `loop()` calls `RunPwmDuty(1023)` on all four motors every iteration and prints target duty, measured RPM, actual PWM duty, and pulse counts every 100 ms;
+- positive duty means forward and negative duty means reverse; this mode does not regulate speed, so the measured RPM depends on the supply and load.
+
+#### Expected serial output (115200 bps)
+
+```text
+setting up
+ESP_ARDUINO_VERSION: 3.3.10
+setup completed
+target pwm duty:  1023, current speed rpm:[   0,   0,   0,   0], pwm duties:[ 1023, 1023, 1023, 1023], pulse counts:[0, 0, 0, 0]
+target pwm duty:  1023, current speed rpm:[ 136, 132, 139, 134], pwm duties:[ 1023, 1023, 1023, 1023], pulse counts:[48, 47, 50, 48]
+...
+```
+
+> The numbers above are illustrative only; actual RPM and counts depend on your motor, supply, and load.
+
+### Example 4: run_rpm_with_analog_input
+
+`examples/run_rpm_with_analog_input/run_rpm_with_analog_input.ino` maps the voltage on analog pin GPIO 4 to a target RPM and regulates the speed of four motors in closed loop. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → run_rpm_with_analog_input**, or browse the source directly: [examples/run\_rpm\_with\_analog\_input/run\_rpm\_with\_analog\_input.ino](examples/run_rpm_with_analog_input/run_rpm_with_analog_input.ino).
+
+#### How it works
+
+- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, calls `Init()` on each of the four `EncoderMotor` objects, then configures GPIO 4 as an analog input with `pinMode(4, INPUT)`;
+- `loop()` reads `analogRead(4)` (0–4095), maps it to −21…21, multiplies by 5 to get a target of −105…+105 RPM, and calls `RunSpeed()` on all four motors;
+- it prints target RPM, measured RPM, PWM duty, and pulse counts every 100 ms; the analog midpoint (~2048) gives 0 RPM, 0 gives −105 RPM, and 4095 gives +105 RPM. Targets within ±10 RPM fall in the dead zone and command zero duty.
+
+#### Expected serial output (115200 bps)
+
+```text
+setting up
+ESP_ARDUINO_VERSION: 3.3.10
+setup completed
+target speed rpm:    0, current speed rpm:[   0,   0,   0,   0], pwm duties:[  512,  512,  512,  512], pulse counts:[0, 0, 0, 0]
+target speed rpm:   75, current speed rpm:[  33,  36,  31,  34], pwm duties:[  650,  634,  662,  641], pulse counts:[11, 13, 10, 12]
+...
+```
+
+> The numbers above are illustrative only; the target RPM follows the analog input, and actual RPM, duty, and counts depend on your motor, supply, and load.
+
+### Example 5: run_speed
+
+`examples/run_speed/run_speed.ino` drives four motors at 100 RPM and prints their feedback periodically — a good place to start. Open it in the Arduino IDE via **File → Examples → encoder_motor_arduino_lib → run_speed**, or browse the source directly: [examples/run\_speed/run\_speed.ino](examples/run_speed/run_speed.ino).
+
+#### How it works
+
+- `setup()` starts the serial port at 115200 bps, prints the ESP32 core version, then calls `Init()` on each of the four `EncoderMotor` objects;
 - `loop()` calls `RunSpeed(100)` on all four motors every iteration and prints target RPM, measured RPM, PWM duty, and pulse counts every 100 ms.
 
-### Expected serial output (115200 bps)
+#### Expected serial output (115200 bps)
 
 ```text
 setting up
